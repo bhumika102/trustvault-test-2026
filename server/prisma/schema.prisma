@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum SharePermission {
+  VIEW
+  DOWNLOAD
+}
+
+enum AuditAction {
+  AUTH_REGISTER
+  AUTH_LOGIN_SUCCESS
+  AUTH_LOGIN_FAILURE
+  AUTH_LOGOUT
+  AUTH_PASSWORD_CHANGE
+  AUTH_SESSION_REVOKE
+  DOCUMENT_UPLOAD
+  DOCUMENT_VIEW
+  DOCUMENT_DOWNLOAD
+  DOCUMENT_DELETE
+  SHARE_CREATE
+  SHARE_UPDATE
+  SHARE_REVOKE
+  ACCESS_DENIED
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @db.VarChar(120)
+  email        String   @unique @db.VarChar(254)
+  passwordHash String
+  role         UserRole @default(USER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions       Session[]
+  documents      Document[]   @relation("OwnedDocuments")
+  grantedShares  Share[]      @relation("GrantedShares")
+  receivedShares Share[]      @relation("ReceivedShares")
+  actorEvents    AuditEvent[] @relation("AuditActor")
+  targetEvents   AuditEvent[] @relation("AuditTargetUser")
+}
+
+model Session {
+  id             String    @id @default(uuid()) @db.Uuid
+  tokenHash      String    @unique @db.Char(64)
+  csrfToken      String    @db.Char(64)
+  userId         String    @db.Uuid
+  ipAddress      String?   @db.VarChar(64)
+  userAgent      String?   @db.VarChar(512)
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  lastAccessedAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+model Document {
+  id               String    @id @default(uuid()) @db.Uuid
+  ownerId          String    @db.Uuid
+  originalFilename String    @db.VarChar(255)
+  storedFilename   String    @db.VarChar(255)
+  mimeType         String    @db.VarChar(127)
+  size             Int
+  storageKey       String    @unique @db.VarChar(512)
+  checksum         String    @db.Char(64)
+  createdAt        DateTime  @default(now())
+  deletedAt        DateTime?
+
+  owner       User         @relation("OwnedDocuments", fields: [ownerId], references: [id], onDelete: Cascade)
+  shares      Share[]
+  auditEvents AuditEvent[] @relation("AuditDocument")
+
+  @@index([ownerId, deletedAt, createdAt])
+}
+
+model Share {
+  id          String          @id @default(uuid()) @db.Uuid
+  documentId  String          @db.Uuid
+  ownerId     String          @db.Uuid
+  recipientId String          @db.Uuid
+  permission  SharePermission
+  createdAt   DateTime        @default(now())
+  revokedAt   DateTime?
+  updatedAt   DateTime        @updatedAt
+
+  document  Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  owner     User     @relation("GrantedShares", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipient User     @relation("ReceivedShares", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, recipientId, revokedAt])
+  @@index([recipientId, revokedAt])
+  @@index([ownerId, revokedAt])
+}
+
+model AuditEvent {
+  id             String      @id @default(uuid()) @db.Uuid
+  sequence       BigInt      @unique @default(autoincrement())
+  actorId        String?     @db.Uuid
+  action         AuditAction
+  documentId     String?     @db.Uuid
+  targetUserId   String?     @db.Uuid
+  timestamp      DateTime    @default(now())
+  metadata       Json        @default("{}")
+  idempotencyKey String?     @unique @db.VarChar(128)
+  previousHash   String      @db.Char(64)
+  eventHash      String      @unique @db.Char(64)
+
+  actor      User?     @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  document   Document? @relation("AuditDocument", fields: [documentId], references: [id], onDelete: SetNull)
+  targetUser User?     @relation("AuditTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, timestamp])
+  @@index([documentId, timestamp])
+  @@index([targetUserId, timestamp])
+  @@index([action, timestamp])
+}
