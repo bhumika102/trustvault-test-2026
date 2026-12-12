@@ -126,12 +126,29 @@ class R2StorageProvider implements StorageProvider {
 
   async getObjectStream(key: string): Promise<Readable> {
     const safeKey = assertSafeStorageKey(key);
-    const result = await this.client.send(
-      new GetObjectCommand({
-        Bucket: this.bucket,
-        Key: safeKey,
-      }),
-    );
+    let result;
+    try {
+      result = await this.client.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: safeKey,
+        }),
+      );
+    } catch (err) {
+      const s3Err = err as {
+        name?: string;
+        Code?: string;
+        $metadata?: { httpStatusCode?: number };
+      };
+      if (
+        s3Err?.name === 'NoSuchKey' ||
+        s3Err?.Code === 'NoSuchKey' ||
+        s3Err?.$metadata?.httpStatusCode === 404
+      ) {
+        throw new AppError(404, 'OBJECT_NOT_FOUND', 'Document file not found in storage');
+      }
+      throw err;
+    }
 
     if (!result.Body) {
       throw new AppError(404, 'OBJECT_NOT_FOUND', 'Document file not found in storage');

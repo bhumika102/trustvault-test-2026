@@ -7,11 +7,59 @@ const booleanString = z
   .enum(['true', 'false'])
   .transform((v) => v === 'true');
 
+const appOriginSchema = z
+  .string()
+  .default('http://localhost:5173')
+  .transform((raw, ctx) => {
+    const parts = raw
+      .split(',')
+      .map((item) => item.trim().replace(/\/+$/, ''))
+      .filter(Boolean);
+
+    if (parts.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'APP_ORIGIN must contain at least one valid origin URL',
+      });
+      return z.NEVER;
+    }
+
+    const normalized: string[] = [];
+    for (const part of parts) {
+      try {
+        const parsed = new URL(part);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Invalid APP_ORIGIN protocol in "${part}"; expected http or https`,
+          });
+          return z.NEVER;
+        }
+        if (parsed.pathname !== '/' && parsed.pathname !== '') {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `APP_ORIGIN "${part}" must be an origin without a path`,
+          });
+          return z.NEVER;
+        }
+        normalized.push(parsed.origin);
+      } catch {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Invalid APP_ORIGIN URL: "${part}"`,
+        });
+        return z.NEVER;
+      }
+    }
+
+    return Array.from(new Set(normalized)).join(',');
+  });
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-    APP_ORIGIN: z.string().url().default('http://localhost:5173'),
+    APP_ORIGIN: appOriginSchema,
     DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
     SESSION_SECRET: z
       .string()

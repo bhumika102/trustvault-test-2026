@@ -3,8 +3,8 @@ services:
     name: trustvault-api
     runtime: node
     plan: free
-    buildCommand: cd server && npm install && npx prisma generate && npm run build
-    startCommand: cd server && npx prisma migrate deploy && npm start
+    buildCommand: cd server && npm install --include=dev && npm run prisma:generate && npm run build
+    startCommand: cd server && npm run prisma:deploy && npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
