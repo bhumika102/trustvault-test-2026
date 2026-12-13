@@ -67,7 +67,7 @@ const envSchema = z
     SESSION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(12),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),
     COOKIE_SECURE: booleanString.optional(),
-    STORAGE_DRIVER: z.enum(['local', 'r2']).default('local'),
+    STORAGE_DRIVER: z.enum(['local', 'postgres']).default('local'),
     LOCAL_STORAGE_PATH: z.string().default('./storage'),
     MAX_FILE_SIZE_BYTES: z.coerce
       .number()
@@ -75,11 +75,6 @@ const envSchema = z
       .min(1024)
       .max(52428800)
       .default(10 * 1024 * 1024),
-    R2_ACCOUNT_ID: z.string().optional(),
-    R2_ACCESS_KEY_ID: z.string().optional(),
-    R2_SECRET_ACCESS_KEY: z.string().optional(),
-    R2_BUCKET_NAME: z.string().optional(),
-    R2_ENDPOINT: z.string().optional(),
     AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
     AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
     USER_LOOKUP_RATE_LIMIT_WINDOW_MS: z.coerce
@@ -92,26 +87,6 @@ const envSchema = z
     API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
   })
   .superRefine((data, ctx) => {
-    if (data.STORAGE_DRIVER === 'r2') {
-      const requiredR2: Array<[keyof typeof data, string]> = [
-        ['R2_ACCESS_KEY_ID', 'R2_ACCESS_KEY_ID is required when STORAGE_DRIVER=r2'],
-        ['R2_SECRET_ACCESS_KEY', 'R2_SECRET_ACCESS_KEY is required when STORAGE_DRIVER=r2'],
-        ['R2_BUCKET_NAME', 'R2_BUCKET_NAME is required when STORAGE_DRIVER=r2'],
-      ];
-      for (const [key, message] of requiredR2) {
-        if (!data[key]) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message });
-        }
-      }
-      if (!data.R2_ENDPOINT && !data.R2_ACCOUNT_ID) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['R2_ENDPOINT'],
-          message: 'Either R2_ENDPOINT or R2_ACCOUNT_ID is required when STORAGE_DRIVER=r2',
-        });
-      }
-    }
-
     if (data.NODE_ENV === 'production') {
       if (data.COOKIE_SAME_SITE === 'none' && data.COOKIE_SECURE === false) {
         ctx.addIssue({

@@ -4,6 +4,7 @@ import type { Readable } from 'node:stream';
 import { getEnv } from '../config/env.js';
 import { sha256Hex } from '../lib/crypto.js';
 import { validateUploadedFile } from '../lib/fileValidation.js';
+import { logger } from '../lib/logger.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { appendAuditEventTx, recordAuditEvent } from './auditService.js';
@@ -102,7 +103,12 @@ export async function uploadDocument(params: {
     return created;
   } catch (err) {
     // Clean up orphaned object if DB commit failed
-    await storage.deleteObject(storageKey).catch(() => {});
+    await storage.deleteObject(storageKey).catch((cleanupErr) => {
+      logger.error('Failed to clean up orphaned object after upload failure', {
+        storageKey,
+        error: cleanupErr instanceof Error ? cleanupErr.message : 'Unknown error',
+      });
+    });
     throw err;
   }
 }
@@ -426,7 +432,12 @@ export async function deleteDocument(params: {
   });
 
   const storage = getStorageProvider();
-  await storage.deleteObject(doc.storageKey).catch(() => {});
+  await storage.deleteObject(doc.storageKey).catch((cleanupErr) => {
+    logger.error('Failed to delete stored document bytes', {
+      documentId: doc.id,
+      error: cleanupErr instanceof Error ? cleanupErr.message : 'Unknown error',
+    });
+  });
 }
 
 export async function getDashboardSummary(userId: string) {

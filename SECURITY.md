@@ -15,7 +15,7 @@
 
 1. `SESSION_SECRET` is a high-entropy secret (>= 32 bytes) kept strictly on the backend and rotated if compromised.
 2. Production traffic runs exclusively over HTTPS with `COOKIE_SECURE=true`.
-3. Production object storage (`STORAGE_DRIVER=r2`) points to a **private** Cloudflare R2 bucket with public access disabled.
+3. Production document storage (`STORAGE_DRIVER=postgres`) stores file bytes in the private PostgreSQL `DocumentBlob` table (`BYTEA`) and never exposes public URLs.
 4. PostgreSQL credentials used by the application belong to a least-privilege role rather than a DBA superuser in production.
 
 ---
@@ -33,4 +33,4 @@
 If you discover a security issue in this codebase:
 1. Do not exploit the issue against live user data or publish exploit details prematurely.
 2. Document the affected endpoint, reproduction steps, and security impact clearly.
-3. Rotate any potentially exposed secrets (`SESSION_SECRET`, R2 keys, `DATABASE_URL`) immediately.
+3. Rotate any potentially exposed secrets (`SESSION_SECRET`, `DATABASE_URL`) immediately.

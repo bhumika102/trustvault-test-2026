@@ -1,6 +1,6 @@
 # TrustVault — Secure Document-Sharing Application
 
-TrustVault is a security-focused document-sharing web application built with React, TypeScript, Express, PostgreSQL (Prisma ORM), and a private storage abstraction supporting local development and Cloudflare R2 in production.
+TrustVault is a security-focused document-sharing web application built with React, TypeScript, Express, PostgreSQL (Prisma ORM), and a private storage abstraction supporting local disk storage in development and PostgreSQL-backed private binary storage (`DocumentBlob`) in production.
 
 ---
 
@@ -32,10 +32,10 @@ TrustVault enforces document access control, permission boundaries (`VIEW` vs `D
                                                                                       │             │
                                                                     Prisma ORM        │             │ StorageProvider
                                                                                       ▼             ▼
-                                                                           ┌──────────────┐  ┌──────────────────┐
-                                                                           │  PostgreSQL  │  │ Private Storage  │
-                                                                           │  (App + Log) │  │ Local FS / R2    │
-                                                                           └──────────────┘  └──────────────────┘
+                                                                           ┌──────────────┐  ┌─────────────────────────┐
+                                                                           │  PostgreSQL  │  │ Private Storage         │
+                                                                           │  (App + Log) │  │ Local FS / PG Bytea     │
+                                                                           └──────────────┘  └─────────────────────────┘
 ```
 
 ---
@@ -45,7 +45,7 @@ TrustVault enforces document access control, permission boundaries (`VIEW` vs `D
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS v4, React Router, Axios, Lucide Icons
 - **Backend**: Node.js, Express, TypeScript, Zod, Helmet, CORS, Express Rate Limit, Multer v2, `file-type`, Argon2
 - **Database**: PostgreSQL, Prisma ORM
-- **Storage**: Private local disk (`STORAGE_DRIVER=local`) or Private Cloudflare R2 (`STORAGE_DRIVER=r2` via `@aws-sdk/client-s3`)
+- **Storage**: Private local disk (`STORAGE_DRIVER=local`) or PostgreSQL private binary storage (`STORAGE_DRIVER=postgres` via `DocumentBlob` `BYTEA`)
 - **Testing**: Vitest, Supertest
 
 ---
@@ -72,8 +72,7 @@ TrustVault enforces document access control, permission boundaries (`VIEW` vs `D
    - `DATABASE_URL`: PostgreSQL connection string
    - `SESSION_SECRET`: at least 32 random bytes (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
    - `APP_ORIGIN`: allowed frontend origin(s), e.g. `http://localhost:5173`
-   - `STORAGE_DRIVER`: `local` (development) or `r2` (production)
-   - If `STORAGE_DRIVER=r2`, configure `R2_ACCOUNT_ID` (or `R2_ENDPOINT`), `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_BUCKET_NAME`.
+   - `STORAGE_DRIVER`: `local` (development) or `postgres` (PostgreSQL-backed private production storage)
 
 Never commit `.env` or `server/.env` files.
 
@@ -129,25 +128,24 @@ Note: The integration tests truncate application tables in `NODE_ENV=test` betwe
 
 Deployment configuration templates are provided in `vercel.json` (frontend SPA routing) and `render.yaml` (backend service blueprint).
 
-1. **Managed PostgreSQL**: Provision a managed PostgreSQL instance and run `npx prisma migrate deploy` from `server/`.
-2. **Private Cloudflare R2 Bucket**:
-   - Create a private R2 bucket with **public access disabled** (no `r2.dev` public URL or custom public domain).
-   - Create an R2 API token scoped to that bucket (`Object Read & Write`).
-3. **Backend on Render**:
-   - Use `render.yaml` or configure a Node Web Service with root `c:\TrustVault`:
-     - Build: `cd server && npm install && npx prisma generate && npm run build`
-     - Start: `cd server && npx prisma migrate deploy && npm start`
+1. **Managed PostgreSQL**: Provision a managed PostgreSQL instance (`trustvault-db`) — Prisma runs migrations (`0001_init`, `0002_add_auth_audit_actions`, `0003_add_postgres_document_blob`) on startup via `npm run prisma:deploy`.
+2. **Backend on Render**:
+   - Use `render.yaml` or configure a Node Web Service from repository root:
+     - Build: `cd server && npm install --include=dev && npm run prisma:generate && npm run build`
+     - Start: `cd server && npm run prisma:deploy && npm start`
      - Health check: `/api/health`
    - Set production environment variables in Render:
      - `NODE_ENV=production`
-     - `APP_ORIGIN=https://<your-vercel-domain>`
-     - `DATABASE_URL=<managed-postgres-url>`
-     - `SESSION_SECRET=<strong-random-64-hex>`
+     - `APP_ORIGIN=https://<your-vercel-domain>` (no trailing slash)
+     - `DATABASE_URL=<managed-postgres-internal-url>`
+     - `SESSION_SECRET=<strong-random-64-hex>` (auto-generated in `render.yaml`)
      - `COOKIE_SAME_SITE=none` (required when frontend and backend are on different domains)
      - `COOKIE_SECURE=true`
-     - `STORAGE_DRIVER=r2`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`
-4. **Frontend on Vercel**:
+     - `STORAGE_DRIVER=postgres`
+3. **Frontend on Vercel**:
    - Connect the repository root, build command `npm run build`, output directory `dist`.
    - Set `VITE_API_BASE_URL=https://<your-render-service>.onrender.com/api`.
-5. **Post-Deploy Verification**:
+4. **Post-Deploy Verification**:
    - Verify `/api/health` returns `200 OK`, register/login sets `HttpOnly; Secure; SameSite=None` cookies over HTTPS, upload/share/revoke works end-to-end, and `/api/audit/verify` reports `valid: true`.
+
+> **Operational Note on PostgreSQL Blob Storage**: Storing files in PostgreSQL (`DocumentBlob.data` `BYTEA`) keeps private documents isolated from public URLs without external object-storage billing, while counting file sizes (up to 10 MB per file) toward the managed PostgreSQL database disk quota.

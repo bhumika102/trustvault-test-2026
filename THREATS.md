@@ -2,7 +2,7 @@
 
 ## 1. Protected Assets
 
-1. **Confidential Documents**: File contents, checksums, and filenames stored in private storage (`local` or private Cloudflare R2 bucket).
+1. **Confidential Documents**: File contents, checksums, and filenames stored in private storage (`local` disk in dev or PostgreSQL `DocumentBlob` `BYTEA` in production).
 2. **User Credentials**: Email addresses and Argon2id password hashes.
 3. **Session & CSRF Secrets**: Active session tokens (`tv_session` cookies), DB `tokenHash` digests, `csrfToken` values, and `SESSION_SECRET`.
 4. **Authorization & Sharing State**: `Document.ownerId` and `Share` records (`VIEW` / `DOWNLOAD` / `revokedAt`).
@@ -47,5 +47,5 @@
 1. **Client-Side Capture After Viewing (`VIEW` Limitation)**: Once a `VIEW`-only user renders a document in their browser, TrustVault cannot prevent the user from taking screenshots, photographing the screen, or extracting rendered pixels/text from browser memory.
 2. **Downloaded Copies Cannot Be Remotely Erased (`DOWNLOAD` Limitation)**: If a user legitimately downloads a document while holding `DOWNLOAD` permission, revoking their share later blocks all future server access, **but cannot delete or recall the file already saved on their local device**.
 3. **Privileged Database Administrator Limitation (Hash-Chaining)**: PostgreSQL triggers (`AuditEvent_append_only_trigger`) and SHA-256 hash chaining detect post-hoc row modifications by the application or standard DB roles, **but a PostgreSQL superuser or compromised host DBA could disable the trigger, rewrite a suffix of the table, and recompute the hash chain**. Mitigating a malicious DBA requires off-host WORM storage (e.g., S3 Object Lock), periodic external hash-tip anchoring, or cryptographic signing keys held in an HSM outside the database host.
-4. **Local Development Storage**: In local dev (`STORAGE_DRIVER=local`), files are stored unencrypted on the developer's disk inside `server/storage/`. Production deployments should use private Cloudflare R2 (server-side encrypted at rest) and HTTPS.
+4. **Private Storage & Database Capacity**: In local dev (`STORAGE_DRIVER=local`), files are stored on the developer's disk inside `server/storage/`. In production (`STORAGE_DRIVER=postgres`), file bytes are stored privately inside PostgreSQL (`DocumentBlob.data` `BYTEA`) over TLS connections; this eliminates external object-storage public exposure risks, while meaning cumulative uploaded files count toward PostgreSQL disk quota and remain accessible to a privileged PostgreSQL DBA.
 5. **Single-Process In-Memory Rate Limiting**: `express-rate-limit` uses memory store by default; horizontally scaled production deployments across multiple instances require a shared store (e.g., Redis).

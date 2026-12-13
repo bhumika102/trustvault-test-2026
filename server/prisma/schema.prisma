@@ -88,6 +88,15 @@ model Document {
   @@index([ownerId, deletedAt, createdAt])
 }
 
+model DocumentBlob {
+  id          String   @id @default(uuid()) @db.Uuid
+  storageKey  String   @unique @db.VarChar(512)
+  contentType String   @db.VarChar(127)
+  size        Int
+  data        Bytes
+  createdAt   DateTime @default(now())
+}
+
 model Share {
   id          String          @id @default(uuid()) @db.Uuid
   documentId  String          @db.Uuid
